@@ -44,7 +44,7 @@ export interface Branch { title: string; soon: string; later: string; gain: stri
 export interface SimulationResult { summary: string; branches: Branch[]; knownMemoryIds: string[]; assumptions: string[]; questions: string[] }
 export interface Simulation { id: string; question: string; options: string[]; lens: Lens; result: SimulationResult; createdAt: number }
 
-export interface AiSettings { provider: 'anthropic' | 'compatible' | null; model: string; key: string; baseUrl: string }
+export interface AiSettings { provider: 'device' | 'anthropic' | 'compatible' | null; model: string; key: string; baseUrl: string }
 export interface VoiceSettings { uri: string; rate: number; pitch: number; readAloud: boolean; interrupt: boolean; lang: string }
 export interface Settings { mode: Mode; look: Look; ai: AiSettings; voice: VoiceSettings; suggestMemories: boolean; keepHistory: boolean }
 export interface Activity { id: string; at: number; what: string }

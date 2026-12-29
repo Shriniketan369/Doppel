@@ -1,7 +1,8 @@
 // End-to-end checks against the production build, served from a sub-path as GitHub Pages does.
 // Usage: npm run build && npm run test:browser   (CHROME=/path/to/chrome to choose a browser)
 import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { extname } from 'node:path';
 import { chromium } from 'playwright-core';
 import { mockModel } from './mock-model.mjs';
@@ -9,7 +10,7 @@ import { mockModel } from './mock-model.mjs';
 const only = process.argv[2], PORT = 5300 + (process.pid % 300), MOCK = PORT + 400, OUT = new URL('./out/', import.meta.url).pathname, DIST = new URL('../../dist/', import.meta.url).pathname;
 await mkdir(OUT, { recursive: true });
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const web = createServer(async (q, r) => { const p = q.url.split('?')[0]; if (!p.startsWith('/doppel/')) { r.writeHead(404); return r.end(); } const f = p.slice(8) || 'index.html'; try { const b = await readFile(DIST + f); r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'content-length': b.length }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(PORT);
+const web = createServer(async (q, r) => { const p = q.url.split('?')[0]; if (p.startsWith('/model/') && process.env.MODEL_DIR) { try { const b = await readFile(process.env.MODEL_DIR + '/' + p.slice(7).replace(/[^\w.-]/g, '')); r.writeHead(200, { 'access-control-allow-origin': '*', 'content-length': b.length }); return r.end(b); } catch { r.writeHead(404, { 'access-control-allow-origin': '*' }); return r.end(); } } if (!p.startsWith('/doppel/')) { r.writeHead(404); return r.end(); } const f = p.slice(8) || 'index.html'; try { const b = await readFile(DIST + f); r.writeHead(200, { 'content-type': TYPES[extname(f)] ?? 'application/octet-stream', 'content-length': b.length }); r.end(b); } catch { r.writeHead(404); r.end(); } }).listen(PORT);
 const model = mockModel(MOCK), URL0 = `http://localhost:${PORT}/doppel/`, PASS = 'correct horse battery';
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
 let failed = 0; const problems = [];
@@ -33,7 +34,7 @@ async function connect(p) {
 async function setUp(p, name, { withModel = true } = {}) {
   await signUp(p, name); await p.getByRole('button', { name: 'Continue' }).click(); await p.getByLabel("Your counterpart's name").fill('Echo'); await p.getByLabel('What should it call you?').fill('Sam');
   await p.getByLabel('About you').fill('I design bridges and I like quiet mornings.'); await p.getByLabel(/One thing to remember/).fill('I have a sister called Mia who lives in Oslo.');
-  await p.getByRole('button', { name: 'Continue' }).click(); if (withModel) await connect(p); else await p.getByRole('button', { name: 'Connect later' }).click(); await p.locator('.nameplate').waitFor();
+  await p.getByRole('button', { name: 'Continue' }).click(); if (withModel === 'device') { await p.getByRole('button', { name: 'Download and use' }).click(); await p.getByRole('button', { name: 'Connect later' }).click(); } else if (withModel) await connect(p); else await p.getByRole('button', { name: 'Connect later' }).click(); await p.locator('.nameplate').waitFor();
 }
 const send = async (p, t) => { await p.getByLabel('Message Echo').fill(t); await p.keyboard.press('Enter'); };
 const idle = (p) => p.getByRole('button', { name: 'Send' }).waitFor();
@@ -102,9 +103,25 @@ const suites = {
     await send(p, 'Good evening.'); await p.locator('.msg.assistant').waitFor(); await idle(p); await p.waitForTimeout(600); await shot(p, 'm-talk'); ok('phone: conversation fits', await fits(p)); for (const h of ['simulate', 'library/memory', 'library/privacy', 'library/appearance']) { await p.goto(URL0 + '#/' + h); await p.waitForTimeout(700); await shot(p, 'm-' + h.replace('/', '-')); ok('phone: ' + h + ' fits', await fits(p)); }
     await p.setViewportSize({ width: 820, height: 1180 }); await p.goto(URL0 + '#/'); await p.waitForTimeout(900); await shot(p, 't-talk'); ok('tablet: conversation fits', await fits(p));
   },
+  // Opt-in: uses the real free model. MODEL_DIR holds the files of Qwen3.5-2B-q4f32_1-MLC, so nothing is downloaded.
+  async device() {
+    const dir = await mkdtemp(tmpdir() + '/doppel-'), ctx = await chromium.launchPersistentContext(dir, { executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', viewport: { width: 900, height: 600 }, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--disable-dev-shm-usage', ...(process.env.GPU ? [] : ['--use-webgpu-adapter=swiftshader'])] }), p = await ctx.newPage(), asked = []; p.setDefaultTimeout(12000);
+    p.on('pageerror', (e) => problems.push(e.message));
+    // The processor plays the graphics chip here, so the 3D figure is switched off to leave it for the model.
+    await p.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; }); await p.goto(URL0);
+    await ctx.route('https://huggingface.co/**', async (r) => { const f = r.request().url().split('/').pop().split('?')[0]; asked.push(f); if (asked.length === 6) return r.abort(); await r.fulfill({ status: 302, headers: { location: `http://localhost:${PORT}/model/${f}`, 'access-control-allow-origin': '*' } }); });
+    const T = 900000, t0 = Date.now(), at = () => Math.round((Date.now() - t0) / 1000) + ' s';
+    await setUp(p, 'Sam', { withModel: 'device' }); await p.getByText('Getting ready').waitFor(); await shot(p, 'device-loading');
+    await p.goto(URL0 + '#/library/model'); await p.getByRole('button', { name: 'Download and use' }).waitFor({ timeout: 60000 }); ok('an interrupted download can be restarted', true);
+    await p.getByRole('button', { name: 'Download and use' }).click(); await p.getByText('Ready. It runs').waitFor({ timeout: 240000 }); ok('the free model downloads and starts', true); console.log('  ready after ' + at()); await shot(p, 'device-ready');
+    if (!process.env.GPU) console.log('SKIP the reply itself needs a graphics chip; set GPU=1 where there is one'); else {
+      await p.goto(URL0 + '#/'); await send(p, 'What is my sister called, and where does she live?'); await p.locator('.msg.assistant').waitFor(); await p.waitForFunction(() => document.querySelector('.msg.assistant p')?.innerText.length > 5 && document.querySelector('[aria-label="Send"]'), null, { timeout: T });
+    const a = await p.locator('.msg.assistant p').first().innerText(); console.log('  ' + at() + ' reply: ' + a); ok('it answers from a stored memory', /Mia/.test(a) && /Oslo/.test(a)); ok('no reasoning text leaks', !/think>/.test(a)); await shot(p, 'device-talk'); }
+    await ctx.close(); await rm(dir, { recursive: true, force: true });
+  },
   async noGraphics() {
     const { p } = await open({ width: 1100, height: 760 }); await p.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return /webgl/.test(t) ? null : g.call(this, t, ...a); }; }); problems.length = 0; await p.reload(); await p.getByText('cannot show 3D graphics').waitFor(); await setUp(p, 'Flat'); await send(p, 'Hello'); await p.locator('.msg.assistant').waitFor(); ok('without 3D the conversation still works', true); for (let i = problems.length; i--;) if (/WebGL/i.test(problems[i])) problems.splice(i, 1);
   },
 };
-for (const [n, f] of Object.entries(suites)) if (!only || only === n) { try { await f(); } catch (e) { failed++; console.log(`FAIL ${n} stopped: ${e.message.split('\n').slice(0, 4).join(' | ')}`); for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: OUT + 'stopped-' + n + '.png' }).catch(() => {}); } }
+for (const [n, f] of Object.entries(suites)) if (only ? only === n : n !== 'device') { try { await f(); } catch (e) { failed++; console.log(`FAIL ${n} stopped: ${e.message.split('\n').slice(0, 4).join(' | ')}`); for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: OUT + 'stopped-' + n + '.png' }).catch(() => {}); } }
 ok('no page errors', !problems.length); for (const x of new Set(problems)) console.log('  ' + x); await browser.close(); web.close(); model.close(); process.exit(failed ? 1 : 0);

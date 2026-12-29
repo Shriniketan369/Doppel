@@ -1,6 +1,7 @@
 import type { AiSettings } from '../types';
 
-export interface ModelRequest { stable: string; changing: string; messages: { role: 'user' | 'assistant'; content: string }[]; signal?: AbortSignal; maxTokens?: number }
+export interface ModelRequest { stable: string; changing: string; messages: { role: 'user' | 'assistant'; content: string }[]; signal?: AbortSignal; maxTokens?: number;
+  /** A tighter form of the schema for small models, which otherwise leave lists empty. */ smallSchema?: Record<string, unknown> }
 
 /** The only interface the rest of the app uses to reach a language model. */
 export interface ModelProvider {
@@ -27,11 +28,12 @@ export function parseJson(text: string): unknown {
 }
 
 export async function createProvider(s: AiSettings): Promise<ModelProvider> {
+  if (s.provider === 'device') return new (await import('./device')).DeviceProvider(s);
   if (s.provider === 'anthropic') return new (await import('./anthropic')).AnthropicProvider(s);
   if (s.provider === 'compatible') return new (await import('./compatible')).CompatibleProvider(s);
   throw new ModelError('key', 'Connect a language model first.');
 }
-export const aiReady = (s: AiSettings) => (s.provider === 'anthropic' ? !!s.key : s.provider === 'compatible' ? !!s.baseUrl && !!s.model : false);
+export const aiReady = (s: AiSettings) => (s.provider === 'device' ? !!s.model : s.provider === 'anthropic' ? !!s.key : s.provider === 'compatible' ? !!s.baseUrl && !!s.model : false);
 export const CLAUDE_MODELS = [
   { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6', note: 'Recommended. $2 in, $10 out per million tokens.' },
   { id: 'claude-opus-5-6', name: 'Claude Opus 5.6', note: 'Deeper reasoning. $4 in, $20 out.' },

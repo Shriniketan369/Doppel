@@ -16,9 +16,13 @@ export const SIMULATION_SCHEMA = {
   properties: { summary: str, branches: arr({ type: 'object', additionalProperties: false, required: ['title', 'soon', 'later', 'gain', 'cost', 'hinge'], properties: { title: str, soon: str, later: str, gain: str, cost: str, hinge: str } }), knownMemoryIds: arr(str), assumptions: arr(str), questions: arr(str) },
 };
 
+const P = SIMULATION_SCHEMA.properties, sized = (a: object, minItems: number, maxItems: number) => ({ ...a, minItems, maxItems });
+export const SMALL_SIMULATION_SCHEMA = { ...SIMULATION_SCHEMA, properties: { ...P, branches: sized(P.branches, 2, 3), knownMemoryIds: sized(P.knownMemoryIds, 0, 4), assumptions: sized(P.assumptions, 1, 4), questions: sized(P.questions, 2, 3) } };
+
 export function simulationPrompt(identity: Identity, memories: Memory[], question: string, options: string[], lens: Lens, block: (i: Identity) => string): { prompt: Omit<ModelRequest, 'signal'>; known: Memory[] } {
   const known = retrieve(memories, [question, ...options].join(' '), 12);
   return { known, prompt: {
+    smallSchema: SMALL_SIMULATION_SCHEMA,
     stable: `You help a person explore a hypothetical, using what they chose to share. You are speculating, and you say so by keeping facts and guesses apart.\nRules: never state a guess about the person as a fact. List every assumption you relied on. "knownMemoryIds" holds only the ids, from the memories given, that shaped the answer. Do not give odds or percentages. Address the person as "you". For medical, legal or financial choices, include when to ask a professional. If the scenario involves harming someone, say in the summary that you won't model that, and return no paths.\nEach path has a title of up to 6 words, and for soon, later, gain, cost and hinge one or two plain sentences. "hinge" is what the outcome depends on most. The summary is at most 3 sentences and has a point of view. Give two or three questions that would sharpen the picture.\n\n${block(identity)}`,
     changing: `<memories>\n${memoryLines(known) || 'none'}\n</memories>`,
     messages: [{ role: 'user', content: `Scenario: ${question.slice(0, 1500)}${options.length ? '\nOptions:\n' + options.map((o, i) => `${i + 1}. ${o.slice(0, 300)}`).join('\n') : ''}\n\n${LENSES[lens].ask}` }],

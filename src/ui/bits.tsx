@@ -14,11 +14,11 @@ export const go = (p: string) => { location.hash = '/' + p; };
 export function useMedia(q: string) { return useSyncExternalStore((f) => { const m = matchMedia(q); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, () => matchMedia(q).matches); }
 
 /** A destructive action asks once more, in place. */
-export function Confirm({ children, ask, onYes, className = 'quiet danger' }: { children: ReactNode; ask: string; onYes: () => void; className?: string }) {
+export function Confirm({ children, ask, yes: yesLabel = 'Delete', no: noLabel = 'Keep', onYes, className = 'quiet danger' }: { yes?: string; no?: string; children: ReactNode; ask: string; onYes: () => void; className?: string }) {
   const [on, set] = useState(false); const yes = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (on) yes.current?.focus(); }, [on]);
   if (!on) return <button type="button" className={className} onClick={() => set(true)}>{children}</button>;
-  return <span className="confirm" role="group" aria-label={ask}><span>{ask}</span><button ref={yes} type="button" className="danger solid" onClick={() => { set(false); onYes(); }}>Delete</button><button type="button" className="quiet" onClick={() => set(false)}>Keep</button></span>;
+  return <span className="confirm" role="group" aria-label={ask}><span>{ask}</span><button ref={yes} type="button" className="danger solid" onClick={() => { set(false); onYes(); }}>{yesLabel}</button><button type="button" className="quiet" onClick={() => set(false)}>{noLabel}</button></span>;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactElement<{ id?: string; 'aria-describedby'?: string }> }) {

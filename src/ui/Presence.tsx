@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { aiReady } from '../core/ai/provider';
+import { device, useDevice } from '../core/ai/device';
 import { store, useApp } from '../core/store';
 import type { Memory, Message } from '../core/types';
 import { Dialog, go, Icon, useMedia, when } from './bits';
@@ -10,6 +11,8 @@ import { MemoryForm } from './Library';
 export function Presence() {
   const s = useApp(), v = useVoice(), narrow = useMedia('(max-width: 820px)'), c = s.conversations.find((x) => x.id === s.currentId) ?? null, ready = aiReady(s.settings.ai);
   const [text, setText] = useState(''), [ask, setAsk] = useState(false), [remember, setRemember] = useState<Message | null>(null), box = useRef<HTMLTextAreaElement>(null), log = useRef<HTMLDivElement>(null), stick = useRef(true);
+  const d = useDevice(), local = s.settings.ai.provider === 'device', waking = d.phase === 'loading', percent = Math.round(d.progress * 100) + '%';
+  useEffect(() => { if (local) device.load(s.settings.ai.model, false).catch(() => {}); }, [local, s.settings.ai.model]); // a failure is explained when a message is sent
   useFrame(narrow ? 0 : 0.36, narrow ? 0.52 : 0);
   const name = s.identity.name || 'Doppel', reply = s.reply?.conversationId === c?.id ? s.reply : null, failure = s.failure && s.failure.conversationId === c?.id ? s.failure : null, busy = !!s.reply;
   useEffect(() => () => voice.silence(), []);
@@ -21,11 +24,12 @@ export function Presence() {
   const fresh = () => { voice.silence(); if (c) void store.reviewConversation(c.id); store.open(null); box.current?.focus(); };
   const status = { off: '', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' }[v.phase];
   return <main className="presence">
-    <div className="nameplate"><strong>{name}</strong><span>{status || 'AI counterpart'}</span></div>
+    <div className="nameplate"><strong>{name}</strong><span>{local && waking ? `Waking up, ${percent}` : status || 'AI counterpart'}</span></div>
     <section className="talk" aria-label="Conversation">
       <div className="talkbar"><span className="title">{c?.title ?? 'New conversation'}{c?.private && <em>Not saved</em>}</span>{c && c.messages.length > 1 && ready && <button className="quiet" disabled={s.reviewing} onClick={() => void store.reviewConversation(c.id, true)}>{s.reviewing ? 'Reviewing' : 'Suggest memories'}</button>}{c && <button className="iconbtn" aria-label="New conversation" title="New conversation" onClick={fresh}><Icon name="plus" /></button>}</div>
       <div className="log" ref={log} tabIndex={0} role="log" aria-label="Messages" onScroll={(e) => { const x = e.currentTarget; stick.current = x.scrollHeight - x.scrollTop - x.clientHeight < 60; }}>
-        {!ready ? <div className="empty"><h2>{name} has no mind yet</h2><p>Connect a language model with your own key to start talking. Everything else already works.</p><button className="primary" onClick={() => go('library/model')}>Connect a model</button></div>
+        {!ready && waking ? <div className="empty"><h2>Getting ready</h2><p>The free model is downloading, {percent} so far. Keep this tab open. You can look around meanwhile.</p><progress value={d.progress} aria-label="Download" /></div>
+          : !ready ? <div className="empty"><h2>{name} has no mind yet</h2><p>Give it one to start talking. There is a free one that runs on your computer. Everything else already works.</p><button className="primary" onClick={() => go('library/model')}>Choose a model</button></div>
           : !c?.messages.length && !reply && (c?.simulation ? <div className="empty"><h2>Talk it through</h2><p>{c.simulation.question}</p><p className="spec">Everything here is speculation.</p></div> : <div className="empty"><h2>{s.identity.callMe ? `Hello, ${s.identity.callMe}.` : 'Hello.'}</h2><p>Say what is on your mind, or start here:</p>{['What do you know about me so far?', 'Help me think through a decision.', 'Ask me something that helps you know me.'].map((q) => <button key={q} className="starter" onClick={() => void voice.type(q)}>{q}</button>)}</div>)}
         {c?.messages.map((m) => <Bubble key={m.id} m={m} name={name} memories={s.memories} onRemember={() => setRemember(m)} />)}
         {reply && <div className="msg assistant" aria-live="off"><b>{name}</b><p>{reply.text || <span className="dots" aria-label="Thinking"><i /><i /><i /></span>}</p></div>}
