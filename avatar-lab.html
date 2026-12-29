@@ -1,0 +1,3 @@
+<!doctype html><!-- Development only: renders the character alone. Not part of the build. --><body style="margin:0;background:#000"><div style="position:fixed;inset:0"><canvas id="c" style="width:100%;height:100%;display:block"></canvas></div>
+<script type="module">import {Counterpart} from '/src/avatar/Counterpart.ts';import {PRESETS} from '/src/avatar/look.ts';import {phraseTrack} from '/src/voice/visemes.ts';
+const c=new Counterpart(document.getElementById('c'));window.c=c;window.PRESETS=PRESETS;window.phraseTrack=phraseTrack;c.load().then(()=>{c.setLook(PRESETS[0].look);c.start();window.ready=1}).catch(e=>{console.error(e.stack);window.ready=2})</script>
