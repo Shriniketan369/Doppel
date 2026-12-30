@@ -1,6 +1,6 @@
 # Doppel
 
-Meet your other self. Doppel is a digital counterpart that you create, teach and talk with, by text or voice. It runs entirely in the browser.
+Meet your other self.
 
 ## Deploy to GitHub Pages
 
